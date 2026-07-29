@@ -21,13 +21,6 @@ def search_movies(genre: str) -> str:
     }
     return movies.get(genre.lower(), "No movies found for that genre")
 
-
-@tool
-def change__to_f(temp_c: float) -> float:
-  """converts the cel temp to F temperature"""
-  return temp_c * (1.8) + 32
-
-
 @tool
 def get_weather(city: str) -> str:
     """Get current temperature for a given city name."""
@@ -56,14 +49,14 @@ def get_weather(city: str) -> str:
     }
     return json.dumps(result)
 
-tools = [get_weather, search_movies, change__to_f]
+tools = [get_weather, search_movies]
 
 # --- 2. Initialize Model & Agent ---
 # Retrieve the key from the OS environment instead of Colab's userdata
 GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY")
 
 llm_flash = ChatGoogleGenerativeAI(
-    model="gemma-4-31b-it",
+    model="gemini-1.5-flash",
     api_key=GOOGLE_API_KEY,
     temperature=0
 )
@@ -82,34 +75,13 @@ agent = create_agent(
 class AgentInput(BaseModel):
     input: str = Field(description="Your message to the agent")
 
-
-def format_for_agent(x) -> dict:
-    user_input = x["input"] if isinstance(x, dict) else x.input
-    return {"messages": [("user", user_input)]}
-
 def extract_text_response(agent_output: dict) -> str:
-    if not isinstance(agent_output, dict):
-        return str(agent_output)
-
-    # Case 1: top-level messages (normal final state)
-    messages = agent_output.get("messages")
-
-    # Case 2: nested under a node name, e.g. {"model": {"messages": [...]}}
-    if messages is None:
-        for value in agent_output.values():
-            if isinstance(value, dict) and "messages" in value:
-                messages = value["messages"]
-                break
-
-    if messages:
-        last = messages[-1]
-        return getattr(last, "content", str(last))
-
+    if isinstance(agent_output, dict):
+        return agent_output.get("output", str(agent_output))
     return str(agent_output)
 
 formatted_agent_chain = (
-    RunnableLambda(format_for_agent)
-    | agent
+    agent
     | RunnableLambda(extract_text_response)
 ).with_types(input_type=AgentInput, output_type=str)
 
